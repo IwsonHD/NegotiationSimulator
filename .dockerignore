@@ -1,0 +1,9 @@
+**
+!Dockerfile
+!pyproject.toml
+!uv.lock
+!backend/
+!backend/**
+**/.env*
+**/__pycache__/
+**/*.py[cod]

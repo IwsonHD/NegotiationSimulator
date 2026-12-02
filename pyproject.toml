@@ -1,0 +1,21 @@
+[project]
+name = "negotiation-lab"
+version = "0.1.0"
+description = "Lokalny symulator negocjacji z analitykiem LLM"
+requires-python = ">=3.11,<3.15"
+dependencies = [
+    "fastapi>=0.115,<1",
+    "filelock>=3.16,<4",
+    "langchain>=1,<2",
+    "langchain-google-genai>=4,<5",
+    "langgraph>=1,<2",
+    "pydantic>=2.10,<3",
+    "pydantic-settings>=2.7,<3",
+    "uvicorn>=0.34,<1",
+]
+
+[dependency-groups]
+dev = ["httpx>=0.28,<1", "pytest>=8,<10"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
