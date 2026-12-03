@@ -98,6 +98,12 @@ export interface Observation {
   b: Record<Action, number>
 }
 export interface Metrics { top1: number | null; actual_probability: number | null }
+export interface ExperimentRequest {
+  template_id: string
+  runs: number
+  turn_limit: number
+  operation_id: string
+}
 export interface Experiment {
   id: string
   created_at: string
@@ -112,6 +118,9 @@ export interface Experiment {
   b: Metrics
   difference: Metrics
   finished: boolean
+  completed_runs: number | null
+  error: string | null
+  status: 'running' | 'finished' | 'failed' | 'interrupted'
 }
 
 export class ApiError extends Error {

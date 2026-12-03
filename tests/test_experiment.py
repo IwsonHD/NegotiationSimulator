@@ -1,9 +1,15 @@
-import pytest
+from concurrent.futures import ThreadPoolExecutor
+from threading import Event
+from uuid import uuid4
 
+import pytest
+from fastapi.testclient import TestClient
+
+from backend.api import create_app
 from backend.config import Settings
 from backend.demo import DEMO_MODEL, DemoClient
 from backend.domain import Action, ForecastTree, Move, forecast_actions, validate_forecast
-from backend.experiment import Experiment, Observation, metrics, run_experiment
+from backend.experiment import Experiment, Observation, metrics, prepare_experiment, run_experiment
 from backend.seed import DEMO_ID
 from backend.simulation import Simulation
 from backend.storage import Storage
@@ -19,6 +25,58 @@ class AnalysisClient(DemoClient):
         if self.fail_on_history and schema is ForecastTree and "history" in payload:
             raise RuntimeError("Dostawca niedostępny")
         return super().invoke(config, schema, instruction, payload)
+
+
+def test_api_starts_one_experiment_and_reports_progress(tmp_path):
+    settings = Settings(database_path=tmp_path / "api-experiment.sqlite3", llm_model=DEMO_MODEL)
+    entered, finish = Event(), Event()
+
+    class PausedClient(DemoClient):
+        def invoke(self, config, schema, instruction, payload):
+            if schema is Move and not payload["history"]:
+                entered.set()
+                assert finish.wait(5)
+            return super().invoke(config, schema, instruction, payload)
+
+    body = {"template_id": DEMO_ID, "runs": 1, "turn_limit": 3, "operation_id": str(uuid4())}
+    with TestClient(create_app(settings, PausedClient())) as api, ThreadPoolExecutor(max_workers=1) as pool:
+        started = pool.submit(api.post, "/api/experiments", json=body)
+        try:
+            assert entered.wait(5)
+            [report] = api.get("/api/experiments").json()
+            assert report["status"] == "running"
+            assert report["completed_runs"] == 0
+            assert len(report["run_ids"]) == 1
+            duplicate = api.post("/api/experiments", json=body)
+            assert duplicate.status_code == 202
+            assert duplicate.json()["id"] == report["id"]
+            conflict = api.post("/api/experiments", json={**body, "runs": 2})
+            assert conflict.status_code == 409
+        finally:
+            finish.set()
+
+        assert started.result(timeout=5).status_code == 202
+        [report] = api.get("/api/experiments").json()
+        assert report["status"] == "finished"
+        assert report["completed_runs"] == report["requested_runs"] == 1
+        assert len(report["observations"]) == 2
+        assert api.get("/api/runs").json()[0]["id"] == report["run_ids"][0]
+
+
+def test_api_reads_an_interrupted_report_and_rejects_invalid_jobs(tmp_path):
+    settings = Settings(database_path=tmp_path / "api-experiment.sqlite3", llm_model=DEMO_MODEL)
+    store = Storage(settings.database_path)
+    _, report = prepare_experiment(Simulation(store, settings), DEMO_ID, 1, 3)
+    store.save_experiment(report.id, report.created_at, report.model_dump_json(exclude={"completed_runs", "error"}))
+
+    with TestClient(create_app(settings)) as api:
+        [stored] = api.get("/api/experiments").json()
+        assert stored["id"] == report.id
+        assert stored["status"] == "interrupted"
+        body = {"template_id": DEMO_ID, "runs": 1, "turn_limit": 3, "operation_id": str(uuid4())}
+        assert api.post("/api/experiments", json={**body, "runs": 0}).status_code == 422
+        assert api.post("/api/experiments", json={**body, "template_id": "brak"}).status_code == 404
+        assert len(api.get("/api/experiments").json()) == 1
 
 
 def test_experiment_compares_same_boundary_and_saves_report(tmp_path):

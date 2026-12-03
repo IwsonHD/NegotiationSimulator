@@ -7,7 +7,7 @@ from uuid import uuid4
 from pydantic import Field
 
 from .config import Settings
-from .domain import Action, Forecast, ModelConfig, Operation, Record, Variant
+from .domain import Action, Forecast, ModelConfig, Operation, Record, Scenario, Variant
 from .seed import DEMO_ID
 from .simulation import RejectedOperation, Simulation
 from .storage import MissingRecord, Storage, now
@@ -49,6 +49,8 @@ class Experiment(Record):
     b: Metrics = Field(default_factory=Metrics)
     difference: Metrics = Field(default_factory=Metrics)
     finished: bool = False
+    completed_runs: int | None = None
+    error: str | None = None
 
 
 def distribution(forecast: Forecast) -> dict[Action, float]:
@@ -66,6 +68,38 @@ def metrics(rows: list[Observation], variant: Variant) -> Metrics:
     )
 
 
+def prepare_experiment(
+    simulation: Simulation,
+    template_id: str,
+    count: int,
+    turn_limit: int | None,
+    *,
+    identifier: str | None = None,
+) -> tuple[Scenario, Experiment]:
+    scenario = simulation.storage.template(template_id).scenario
+    if turn_limit is not None:
+        scenario = scenario.model_copy(update={"turn_limit": turn_limit})
+    report = Experiment(
+        id=identifier or str(uuid4()), created_at=now(), template_id=template_id, scenario_name=scenario.name,
+        requested_runs=count, turn_limit=scenario.turn_limit, model=simulation.settings.generation(),
+        completed_runs=0,
+    )
+    return scenario, report
+
+
+def execute_experiment(
+    simulation: Simulation, scenario: Scenario, report: Experiment, on_run: Callable[[int, str], None] | None = None,
+) -> Experiment:
+    storage = simulation.storage
+    with storage.lock(f"experiment-{report.id}"):
+        try:
+            return _run_series(simulation, scenario, report, on_run)
+        except Exception:
+            report.error = "Eksperyment przerwano z powodu błędu backendu."
+            storage.save_experiment(report.id, report.created_at, report.model_dump_json())
+            raise
+
+
 def run_experiment(
     simulation: Simulation,
     template_id: str,
@@ -73,15 +107,14 @@ def run_experiment(
     turn_limit: int | None,
     on_run: Callable[[int, str], None] | None = None,
 ) -> Experiment:
+    scenario, report = prepare_experiment(simulation, template_id, count, turn_limit)
+    return execute_experiment(simulation, scenario, report, on_run)
+
+
+def _run_series(
+    simulation: Simulation, scenario: Scenario, report: Experiment, on_run: Callable[[int, str], None] | None,
+) -> Experiment:
     storage = simulation.storage
-    template = storage.template(template_id)
-    scenario = template.scenario
-    if turn_limit is not None:
-        scenario = scenario.model_copy(update={"turn_limit": turn_limit})
-    report = Experiment(
-        id=str(uuid4()), created_at=now(), template_id=template_id, scenario_name=scenario.name,
-        requested_runs=count, turn_limit=scenario.turn_limit, model=simulation.settings.generation(),
-    )
 
     def save():
         report.a = metrics(report.observations, "A")
@@ -94,11 +127,11 @@ def run_experiment(
         storage.save_experiment(report.id, report.created_at, report.model_dump_json())
 
     save()
-    for index in range(count):
+    for index in range(report.requested_runs):
         # Keep a complete A/B pair and its next movement at one exclusive boundary.
         run_id = str(uuid4())
         with storage.lock(run_id):
-            run = storage.create_run(template_id, scenario, report.model, identifier=run_id)
+            run = storage.create_run(report.template_id, scenario, report.model, identifier=run_id)
             report.run_ids.append(run.id)
             save()
             if on_run:
@@ -118,7 +151,6 @@ def run_experiment(
                     report.skipped.append(Skipped(
                         run_id=run.id, turn=boundary, operation=stage, code=error.code, message=str(error)
                     ))
-                    save()
                     break
 
                 if boundary > 0:
@@ -128,6 +160,8 @@ def run_experiment(
                         a=distribution(forecasts["A"]), b=distribution(forecasts["B"]),
                     ))
                     save()
+            report.completed_runs = index + 1
+            save()
     report.finished = True
     save()
     return report

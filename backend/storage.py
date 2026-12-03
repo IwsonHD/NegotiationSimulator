@@ -217,6 +217,21 @@ class Storage:
                 (identifier, created_at, report),
             )
 
+    def insert_experiment(self, identifier: str, created_at: str, report: str) -> bool:
+        with self.connect() as db:
+            result = db.execute(
+                "INSERT INTO experiments VALUES (?, ?, ?) ON CONFLICT(id) DO NOTHING",
+                (identifier, created_at, report),
+            )
+            return result.rowcount == 1
+
+    def experiment(self, identifier: str) -> str:
+        with self.connect() as db:
+            row = db.execute("SELECT report FROM experiments WHERE id = ?", (identifier,)).fetchone()
+        if row is None:
+            raise MissingRecord("Nie znaleziono raportu eksperymentu.")
+        return row["report"]
+
     def experiments(self) -> list[str]:
         with self.connect() as db:
             return [row["report"] for row in db.execute("SELECT report FROM experiments ORDER BY created_at DESC")]

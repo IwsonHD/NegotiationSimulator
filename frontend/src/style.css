@@ -173,6 +173,9 @@ textarea { resize: vertical; }
 .history-row > span:nth-child(2) { color: var(--muted); font-size: .86rem; white-space: nowrap; }
 .experiment-card { padding: 17px; margin-bottom: 16px; }
 .experiment-card .section-title { margin-bottom: 4px; }
+.experiment-form { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr) auto; gap: 12px; align-items: end; margin-top: 12px; }
+.experiment-form label { margin-bottom: 0; min-width: 0; }
+.experiment-progress { display: block; width: 100%; height: 8px; margin-top: 14px; accent-color: var(--green); }
 .experiment-totals { display: flex; flex-wrap: wrap; gap: 10px; margin: 14px 0; }
 .experiment-totals div { background: #eef4ed; flex: 1 1 120px; padding: 10px; border-radius: 8px; display: grid; }
 .experiment-totals strong { font-size: 1.2rem; }
@@ -194,6 +197,8 @@ code { overflow-wrap: anywhere; user-select: all; }
   .run-grid { grid-template-columns: 1fr; }
 }
 @media (max-width: 620px) {
+  .experiment-form { grid-template-columns: 1fr 1fr; }
+  .experiment-form label:first-child, .experiment-form .button { grid-column: 1 / -1; }
   nav a span { display: none; }
   .editor-layout, .profile-grid { grid-template-columns: 1fr; }
   .editor-card { padding: 14px; }

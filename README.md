@@ -21,7 +21,7 @@ docker compose up --build --wait
 
 Po próbie testowej usuń nadpisanie poleceniem `Remove-Item Env:LLM_MODEL` i ponownie uruchom `docker compose up --wait`, aby wczytać model z `.env`.
 
-Eksperyment uruchom w kontenerze backendu. Korzysta on z modelu ustawionego dla tego kontenera, a wyniki pojawią się w zakładce **Eksperymenty**.
+Eksperyment uruchom z zakładki **Eksperymenty**. Możesz też uruchomić tę samą serię komendą w kontenerze backendu.
 
 ```powershell
 docker compose exec backend python -m backend.experiment --scenario reklamacja-pasazera --runs 1 --turn-limit 4
@@ -79,7 +79,9 @@ Przebiegi i raporty z tego trybu są oznaczone jako **Klient testowy · determin
 
 ## Eksperyment A/B
 
-Poniższe polecenie wykonuje krótką próbę z Gemini po wprowadzeniu klucza w `.env`.
+W zakładce **Eksperymenty** wybierz scenariusz, podaj liczbę przebiegów i limit tur, a następnie kliknij **Uruchom eksperyment**. Seria działa w tle. Zakładka automatycznie odświeża postęp i częściowe wyniki. Możesz wrócić do niej po odświeżeniu strony.
+
+Poniższe polecenie wykonuje tę samą operację z terminala przy uruchomieniu lokalnym i konfiguracji Gemini.
 
 ```powershell
 $env:LLM_MODEL = 'google_genai:gemini-3.5-flash-lite'
